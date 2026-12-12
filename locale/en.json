@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "title": "Delete session",
+    "description": "Adds a permanent delete action after Archive in the archived session menu.",
+    "detail": "docs/DETAIL.md"
+  },
+  "action": "Delete session",
+  "confirm": "Permanently delete “{name}”? This cannot be undone.",
+  "unnamed": "this session",
+  "failure": "Failed to delete the session."
+}
