@@ -38,8 +38,8 @@ jobs:
 
       - name: Validate plugin modules
         run: |
-          node --check index.runtime-1.0.5.js
-          node --check client.runtime-1.0.5.js
+          node --check "$(node -p "require('./package.json').exports['.']")"
+          node --check "$(node -p "require('./package.json').exports['./client']")"
           node -e "for (const file of ['package.json', 'locale/en.json', 'locale/zh.json']) JSON.parse(require('node:fs').readFileSync(file, 'utf8'))"
 
       - name: Determine release tag
@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist package-stage/dsh-session-delete
           pnpm pack --pack-destination dist
-          cp package.json pnpm-lock.yaml index.runtime-1.0.5.js client.runtime-1.0.5.js cordis.patch.yml icon.svg README.md .gitignore package-stage/dsh-session-delete/
+          cp package.json pnpm-lock.yaml "$(node -p "require('./package.json').exports['.']")" "$(node -p "require('./package.json').exports['./client']")" cordis.patch.yml icon.svg README.md .gitignore package-stage/dsh-session-delete/
           cp -R locale docs package-stage/dsh-session-delete/
           (cd package-stage && zip -qr "../dist/dsh-session-delete-v${RELEASE_VERSION}.zip" dsh-session-delete)
 
