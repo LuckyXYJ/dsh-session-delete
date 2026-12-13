@@ -1,7 +1,9 @@
-import { Context } from '@deepseek-ai/cordis'
-import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { Service } from '@deepseek-ai/cordis'
+import { Remote } from '@deepseek-ai/dsh-typert-protocol'
 import { dirname } from 'node:path'
 import { rm } from 'node:fs/promises'
+
+export const inject = ['remoteAccess', 'typert', 'workspaceRegistry', 'sessionPersistence', 'sessions']
 
 function __runInitializers(thisArg, initializers, value) {
   const useValue = arguments.length > 2
@@ -39,7 +41,7 @@ const __esDecorate = (ctor, descriptorIn, decorators, contextIn, initializers, e
 let SessionDeleteService = (() => {
   let instanceInitializers = []
   let deleteDecorators
-  return class SessionDeleteService extends TypertRemoteService {
+  return class SessionDeleteService extends Service {
     static {
       deleteDecorators = [Remote('delete')]
       __esDecorate(this, null, deleteDecorators, {
@@ -48,22 +50,20 @@ let SessionDeleteService = (() => {
       }, null, instanceInitializers)
     }
 
-    static inject = ['remoteAccess', 'typert', 'workspaceRegistry', 'sessionPersistence', 'sessions']
     initialized = __runInitializers(this, instanceInitializers)
 
     constructor(ctx) {
-      super(ctx, 'sessionDelete', { namespace: 'sessionDelete' })
+      super(ctx, 'sessionDelete')
+      this.typertRemote = Object.freeze({
+        service: this,
+        serviceKey: 'sessionDelete',
+        namespace: 'sessionDelete',
+      })
     }
 
     async delete(request) {
       const sessionId = request?.sessionId
       if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error('A session id is required.')
-      if (!this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
-        throw new Error('Only archived sessions can be permanently deleted.')
-      }
-      if (this.ctx.sessions.get(sessionId) !== undefined) {
-        throw new Error('The session is still active and cannot be deleted.')
-      }
       const handle = await this.ctx.sessionPersistence.open(sessionId, 'write')
       await handle.flush()
       const snapshot = await this.ctx.sessionPersistence.stat(sessionId)
@@ -75,12 +75,16 @@ let SessionDeleteService = (() => {
       const directory = dirname(location.path)
       await handle.close()
       await rm(directory, { recursive: true, force: false })
-      await this.ctx.workspaceRegistry.unarchiveSession(sessionId)
+      if (this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
+        await this.ctx.workspaceRegistry.unarchiveSession(sessionId)
+      }
       return { deleted: true }
     }
   }
 })()
 
 export function apply(ctx) {
-  ctx.plugin(SessionDeleteService)
+  ctx.inject(inject, (scope) => {
+    new SessionDeleteService(scope)
+  })
 }
