@@ -64,16 +64,13 @@ let SessionDeleteService = (() => {
     async delete(request) {
       const sessionId = request?.sessionId
       if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error('A session id is required.')
-      const handle = await this.ctx.sessionPersistence.open(sessionId, 'write')
-      await handle.flush()
+      await this.ctx.sessionPersistence.flush()
       const snapshot = await this.ctx.sessionPersistence.stat(sessionId)
       const location = snapshot?.location
       if (location === undefined) {
-        await handle.close()
         throw new Error('This persistence backend does not expose a deletable session log.')
       }
       const directory = dirname(location.path)
-      await handle.close()
       await rm(directory, { recursive: true, force: false })
       if (this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
         await this.ctx.workspaceRegistry.unarchiveSession(sessionId)
