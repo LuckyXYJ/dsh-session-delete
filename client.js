@@ -110,6 +110,16 @@ window.__ModuleLoader__.load({
             default: return t('failure')
           }
         }
+        // Why the Host could not offer the force button; shown in place of it.
+        const forceBlockedText = (reason) => {
+          switch (reason) {
+            case 'running': return t('running')
+            case 'unavailable': return t('forceUnavailable')
+            case 'storage': return t('storage')
+            case 'subagent': return t('subagent')
+            default: return null
+          }
+        }
         const failureText = (error) => {
           switch (error.code) {
             case 'session-delete/loaded': return t('loaded')
@@ -153,6 +163,7 @@ window.__ModuleLoader__.load({
                 busy: false,
                 error: null,
                 forceable: probe.forceable === true,
+                forceBlocked: probe.forceBlocked,
               })
           } catch (error) {
             if (token === generation) notifyFailure(error)
@@ -275,6 +286,8 @@ window.__ModuleLoader__.load({
                 (blocked || state.busy === true || state.error != null) && h('div', { className: 'sdv-body' },
                   blocked && h('div', null, reasonText(state.reason)),
                   blocked && state.forceable === true && h('div', { className: 'sdv-warning' }, t('forceWarning')),
+                  blocked && state.forceable !== true && forceBlockedText(state.forceBlocked) !== null
+                    && h('div', { className: 'sdv-status' }, forceBlockedText(state.forceBlocked)),
                   state.busy === true && h('div', { className: 'sdv-status', role: 'status' }, t('deleting')),
                   state.error != null && h('div', { className: 'sdv-error', role: 'alert' }, state.error),
                 ),

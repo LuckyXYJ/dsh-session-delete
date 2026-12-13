@@ -30,7 +30,7 @@ Adds a **Delete session** item to the sidebar session menu of [DeepSeek Harness]
 
 ## Limits
 
-- **Loaded sessions are refused by default; "Delete anyway" is the escape hatch.** DSH keeps every opened session's Agent and write handle for the process lifetime, and no public API releases one. Forced deletion removes the log and hides the id from later session lists **for the rest of this process**, but the in-memory Session remains: messages sent to it may not be saved, search may still find it, and a restart is what makes the deletion final (the log is gone). Forcing is refused while a turn is running.
+- **Loaded sessions are refused by default; "Delete anyway" is the escape hatch.** DSH keeps every opened session's Agent and write handle for the process lifetime, and no public API releases one. Forced deletion removes the log and hides the id from later session lists **for the rest of this process**, but the in-memory Session remains: messages sent to it may not be saved, search may still find it, and a restart is what makes the deletion final (the log is gone). Forcing is refused while a turn is running; when it is not offered, the dialog states which condition blocked it.
 - **JSONL persistence only.** The bundled `dsh-session-persistence-sqlite` backend has no per-session directory; the plugin detects that and refuses rather than reporting a false success.
 - **The list filter is a Host-side wrapper** on `sessionController.list` (the only supported way a Client learns rows). It is best-effort: if that method is unavailable, forced deletion is refused instead of leaking a resurrected row.
 - **One Host per profile.** The plugin assumes the usual desktop setup; it does not coordinate with a second Host process holding the same profile.
@@ -112,7 +112,7 @@ The Host half imports no `@deepseek-ai/*` package, so it does not carry a second
 
 ## 限制
 
-- **已加载会话默认拒绝，「仍然删除」是显式的例外**：DSH 会让打开过的会话及其写句柄常驻内存，也没有公开 API 释放它们。强制删除会移除日志，并把该 id 加入一份**进程内**的隐藏集合，过滤此后每一次会话列表请求——所以本次运行内刷新页面也不会再出现。但内存中的会话仍在：给它发消息可能保存不下来，搜索仍可能找到它；**重启之后**日志已删、会话不再出现，删除才彻底生效。正在运行回合的会话不允许强制删除。
+- **已加载会话默认拒绝，「仍然删除」是显式的例外**：DSH 会让打开过的会话及其写句柄常驻内存，也没有公开 API 释放它们。强制删除会移除日志，并把该 id 加入一份**进程内**的隐藏集合，过滤此后每一次会话列表请求——所以本次运行内刷新页面也不会再出现。但内存中的会话仍在：给它发消息可能保存不下来，搜索仍可能找到它；**重启之后**日志已删、会话不再出现，删除才彻底生效。正在运行回合的会话不允许强制删除；不提供强制删除时，对话框会写明是哪一条限制。
 - **仅支持 JSONL 存储后端**：`dsh-session-persistence-sqlite` 没有按会话的目录，插件会识别并拒绝，而不是假装成功。
 - **列表过滤是 Host 侧对 `sessionController.list` 的包装**（Client 获取行列表的唯一受支持入口）。它是尽力而为的：拿不到该方法时，强制删除会被拒绝，而不是留下一个会复活的列表行。
 - **假定同一 profile 只运行一个 Host 进程**（桌面端默认如此），不与第二个 Host 协同。

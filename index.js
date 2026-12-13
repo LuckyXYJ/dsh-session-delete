@@ -44,9 +44,35 @@ export function apply(ctx) {
   // loaded. The list filter below keeps them out of every later list response
   // until this process ends, so a page reload cannot resurrect the row.
   const hidden = new Set()
-  const listFilter = installListFilter(ctx, hidden)
-  if (listFilter !== undefined) {
-    ctx.effect(() => () => { listFilter.dispose() }, 'session-delete: hidden-session list filter')
+  const filterState = { filter: undefined }
+  ctx.effect(() => () => {
+    const filter = filterState.filter
+    filterState.filter = undefined
+    filter?.dispose()
+  }, 'session-delete: hidden-session list filter')
+  // `sessionController` is a sibling entry whose async init can outlast this
+  // plugin's activation; waiting for it here instead of reading it during
+  // apply() keeps forced deletion from being disabled by startup order.
+  ctx.inject(['sessionController'], (scope) => {
+    if (installFilter(scope.get('sessionController')) === undefined) {
+      ctx.logger.warn('session-delete: sessionController.list is unavailable; forced deletion is disabled')
+    }
+  })
+  // A probe or delete retries the install once: by the time the owner calls the
+  // channel, the controller is certainly active.
+  const filterReady = () => filterState.filter !== undefined
+    || installFilter(ctx.get('sessionController')) !== undefined
+
+  /**
+   * Install the hidden-id list filter once.
+   * @param controller - candidate `sessionController` service.
+   * @returns the installed filter, or undefined.
+   */
+  function installFilter(controller) {
+    if (filterState.filter !== undefined) return filterState.filter
+    const filter = installListFilter(controller, hidden, ctx.logger)
+    if (filter !== undefined) filterState.filter = filter
+    return filter
   }
 
   ctx.connection.rpc.handle(CHANNEL, async (endpoint, payload, signal, peer) => {
@@ -64,9 +90,9 @@ export function apply(ctx) {
     }
     try {
       if (endpoint === 'probe') {
-        return { ok: true, value: await probeSession(ctx, request.sessionId, signal, listFilter !== undefined) }
+        return { ok: true, value: await probeSession(ctx, request.sessionId, signal, filterReady()) }
       }
-      return await deleteSession(ctx, request, signal, hidden, listFilter !== undefined)
+      return await deleteSession(ctx, request, signal, hidden, filterReady())
     } catch (error) {
       // Keep filesystem detail (absolute paths, errno) out of the browser; the
       // owner reads it in the Host log instead of a raw 500 from the carrier.
@@ -85,7 +111,7 @@ export function apply(ctx) {
  * @param sessionId - Session the Client is about to offer.
  * @param signal - request cancellation.
  * @param filterInstalled - whether this process can hide a loaded Session afterwards.
- * @returns `{ deletable, reason?, forceable? }`.
+ * @returns `{ deletable, reason?, forceable?, forceBlocked? }`.
  */
 async function probeSession(ctx, sessionId, signal, filterInstalled) {
   if (!SESSION_ID_PATTERN.test(sessionId)) return { deletable: false, reason: REASON.invalid }
@@ -98,8 +124,17 @@ async function probeSession(ctx, sessionId, signal, filterInstalled) {
   }
   // A loaded Session is refused by default. Forced deletion needs both the
   // list filter and a deletable stored log, and it waits for a running turn.
-  const forceable = filterInstalled && reason === undefined && ctx.agents.get(sessionId)?.status !== 'running'
-  return { deletable: false, reason: REASON.loaded, forceable }
+  // The Client renders `forceBlocked` in place of a missing force button, so a
+  // refusal to offer one is never silent.
+  const forceBlocked = !filterInstalled ? 'unavailable'
+    : ctx.agents.get(sessionId)?.status === 'running' ? 'running'
+      : reason
+  return {
+    deletable: false,
+    reason: REASON.loaded,
+    forceable: forceBlocked === undefined,
+    ...(forceBlocked === undefined ? {} : { forceBlocked }),
+  }
 }
 
 /**
@@ -206,12 +241,12 @@ async function deleteSession(ctx, request, signal, hidden, filterInstalled) {
  * Agent registry, or the persistence handles is touched. The wrapper is
  * best-effort: when the service or its method is not reachable, forced deletion
  * is refused instead of silently leaking a resurrected row.
- * @param ctx - Host context.
+ * @param controller - the live `sessionController` service.
  * @param hidden - ids to filter.
+ * @param logger - Host logger for best-effort diagnostics.
  * @returns the installed filter, or undefined when the list method is unavailable.
  */
-function installListFilter(ctx, hidden) {
-  const controller = ctx.get('sessionController')
+function installListFilter(controller, hidden, logger) {
   if (typeof controller !== 'object' || controller === null) return undefined
   const instance = controller[Symbol.for('cordis.original')] ?? controller
   const original = instance.list
@@ -224,14 +259,14 @@ function installListFilter(ctx, hidden) {
       return items.length === value.items.length ? value : { ...value, items }
     } catch (error) {
       // The filter is a convenience; a malformed row must not break the list.
-      ctx.logger.warn(`session-delete: filtering the session list failed: ${String(error)}`)
+      logger.warn(`session-delete: filtering the session list failed: ${String(error)}`)
       return value
     }
   }
   try {
     instance.list = wrapper
   } catch (error) {
-    ctx.logger.warn(`session-delete: cannot install the session list filter: ${String(error)}`)
+    logger.warn(`session-delete: cannot install the session list filter: ${String(error)}`)
     return undefined
   }
   return {
