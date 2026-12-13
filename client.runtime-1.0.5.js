@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['contextMenus', 'locale', 'connection'],
+        inject: ['contextMenus', 'locale', 'connection', 'sessions'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('sessionDelete', { en, zh }), 'session-delete: locale')
         const t = ctx.locale.bind('sessionDelete')
@@ -40,13 +40,14 @@ window.__ModuleLoader__.load({
               if (!window.confirm(t('confirm', { name }))) return
               try {
                 await deleteSession({ sessionId })
-                window.location.reload()
+                ctx.sessions.binding(sessionId)?.session.handleRemoved(true)
+                ctx.connection.reconnect()
               } catch (error) {
                 window.alert(error instanceof Error ? error.message : t('failure'))
               }
             },
           }],
-        }), 'session-delete: context menu')
+          }), 'session-delete: context menu 1.0.5')
       },
     }
   },

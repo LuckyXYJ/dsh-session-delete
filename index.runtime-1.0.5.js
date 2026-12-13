@@ -1,9 +1,28 @@
 import { Service } from '@deepseek-ai/cordis'
 import { Remote } from '@deepseek-ai/dsh-typert-protocol'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
 
 export const inject = ['remoteAccess', 'typert', 'workspaceRegistry', 'sessionPersistence', 'sessions']
+
+function encodeSegment(raw) {
+  return raw.replace(/[^A-Za-z0-9._-]/g, char => `~${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
+}
+
+function projectKey(cwd) {
+  const readable = cwd.replace(/[\\/:]+/g, '-').replace(/[^A-Za-z0-9._-]/g, char => `~${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`).replace(/^-+/, '') || 'root'
+  return `--${readable.slice(0, 251)}--`
+}
+
+function dshHome() {
+  return process.env.DSH_HOME || join(homedir(), '.dsh')
+}
+
+function fallbackSessionDirectory(header, sessionId) {
+  const project = header?.cwd === undefined ? '_no-cwd' : projectKey(header.cwd)
+  return join(dshHome(), 'sessions', project, encodeSegment(sessionId))
+}
 
 function __runInitializers(thisArg, initializers, value) {
   const useValue = arguments.length > 2
@@ -66,11 +85,9 @@ let SessionDeleteService = (() => {
       if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error('A session id is required.')
       const snapshot = await this.ctx.sessionPersistence.stat(sessionId)
       const location = snapshot?.location
-      if (location === undefined) {
-        throw new Error('This persistence backend does not expose a deletable session log.')
-      }
-      const directory = dirname(location.path)
-      await rm(directory, { recursive: true, force: false })
+      const directory = location === undefined ? snapshot?.header === undefined ? undefined : fallbackSessionDirectory(snapshot.header, sessionId) : dirname(location.path)
+      if (directory !== undefined) await rm(directory, { recursive: true, force: true })
+      await rm(join(dshHome(), 'storages', 'session_projcache', 'sessions', `${encodeSegment(sessionId)}.json`), { force: true })
       if (this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
         await this.ctx.workspaceRegistry.unarchiveSession(sessionId)
       }
