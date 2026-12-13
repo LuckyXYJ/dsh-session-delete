@@ -1,11 +1,21 @@
 {
   "meta": {
     "title": "Delete session",
-    "description": "Adds a permanent delete action after Archive in the archived session menu.",
-    "detail": "docs/DETAIL.md"
+    "description": "Adds a Delete session item to the session menu for JSONL-backed sessions the running app has not loaded. Quit and reopen DeepSeek Harness, without opening the session again, to delete it."
   },
   "action": "Delete session",
-  "confirm": "Permanently delete “{name}”? This cannot be undone.",
   "unnamed": "this session",
-  "failure": "Failed to delete the session."
+  "confirmTitle": "Delete session",
+  "confirmDesc": "Permanently delete “{name}”? This cannot be undone.",
+  "blockedTitle": "Cannot delete this session",
+  "blockedDesc": "“{name}” cannot be deleted here.",
+  "deleting": "Deleting…",
+  "deleted": "Session deleted.",
+  "failure": "Failed to delete the session.",
+  "cancel": "Cancel",
+  "close": "Close",
+  "loaded": "This session is still loaded by the running app. Quit and reopen DeepSeek Harness, without opening it again, then delete it — or archive it instead.",
+  "invalid": "This is not a valid stored-session identity.",
+  "subagent": "A subagent conversation belongs to its parent and cannot be deleted here.",
+  "storage": "This storage backend keeps sessions in a form this plugin cannot delete."
 }

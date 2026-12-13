@@ -1,10 +1,23 @@
 {
   "name": "@local/session-delete",
-  "version": "1.0.8",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Permanently delete archived DSH sessions.",
-  "exports": { ".": "./index.runtime-1.0.8.js", "./runtime-1.0.8": "./index.runtime-1.0.8.js", "./client": "./client.runtime-1.0.7.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
-  "files": ["index.runtime-1.0.8.js", "client.runtime-1.0.7.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" }, "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-client-ui-context-menu"] } }
+  "description": "Permanently delete stored DSH sessions that are not currently loaded.",
+  "engines": { "dsh": "^0.3.0-rc.1" },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-client-ui-context-menu"]
+    }
+  }
 }

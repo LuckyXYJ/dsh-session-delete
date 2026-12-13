@@ -1,11 +1,21 @@
 {
   "meta": {
     "title": "删除会话",
-    "description": "在已归档会话的归档菜单选项后提供永久删除入口。",
-    "detail": "docs/DETAIL.md"
+    "description": "在会话菜单中新增「删除会话」，仅支持未加载的 JSONL 会话。打开过的会话需完全退出并重新打开 DeepSeek Harness（期间不要打开该会话）后才能删除。"
   },
   "action": "删除会话",
-  "confirm": "确定永久删除“{name}”吗？此操作不可恢复。",
   "unnamed": "此会话",
-  "failure": "删除会话失败。"
+  "confirmTitle": "删除会话",
+  "confirmDesc": "确定永久删除“{name}”吗？此操作不可恢复。",
+  "blockedTitle": "无法删除该会话",
+  "blockedDesc": "“{name}”无法在这里删除。",
+  "deleting": "正在删除…",
+  "deleted": "会话已删除。",
+  "failure": "删除会话失败。",
+  "cancel": "取消",
+  "close": "关闭",
+  "loaded": "该会话仍被当前运行的应用加载，无法安全删除。请完全退出并重新打开 DeepSeek Harness，期间不要打开该会话，再执行删除；也可以改用归档。",
+  "invalid": "这不是有效的已存储会话标识。",
+  "subagent": "子代理会话属于其父会话，不能在这里删除。",
+  "storage": "当前存储后端保存会话的方式不支持本插件删除。"
 }

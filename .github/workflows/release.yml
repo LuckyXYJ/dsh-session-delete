@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build, for example v1.0.0'
+        description: 'Release tag to build, for example v2.0.0'
         required: true
         type: string
 
@@ -22,25 +22,17 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Validate plugin modules
         run: |
-          node --check "$(node -p "require('./package.json').exports['.']")"
-          node --check "$(node -p "require('./package.json').exports['./client']")"
+          node --check index.js
+          node --check client.js
           node -e "for (const file of ['package.json', 'locale/en.json', 'locale/zh.json']) JSON.parse(require('node:fs').readFileSync(file, 'utf8'))"
+          node -e "const manifest = require('./package.json'); if (!manifest.engines?.dsh) throw new Error('missing engines.dsh')"
 
       - name: Determine release tag
         id: release
@@ -65,9 +57,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist package-stage/dsh-session-delete
-          pnpm pack --pack-destination dist
-          cp package.json pnpm-lock.yaml "$(node -p "require('./package.json').exports['.']")" "$(node -p "require('./package.json').exports['./client']")" cordis.patch.yml icon.svg README.md .gitignore package-stage/dsh-session-delete/
-          cp -R locale docs package-stage/dsh-session-delete/
+          npm pack --pack-destination dist
+          cp package.json index.js client.js cordis.patch.yml icon.svg README.md .gitignore package-stage/dsh-session-delete/
+          cp -R locale package-stage/dsh-session-delete/
           (cd package-stage && zip -qr "../dist/dsh-session-delete-v${RELEASE_VERSION}.zip" dsh-session-delete)
 
       - name: Publish GitHub release
