@@ -64,7 +64,6 @@ let SessionDeleteService = (() => {
     async delete(request) {
       const sessionId = request?.sessionId
       if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error('A session id is required.')
-      await this.ctx.sessionPersistence.flush()
       const snapshot = await this.ctx.sessionPersistence.stat(sessionId)
       const location = snapshot?.location
       if (location === undefined) {
