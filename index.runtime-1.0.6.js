@@ -72,11 +72,11 @@ let SessionDeleteService = (() => {
     initialized = __runInitializers(this, instanceInitializers)
 
     constructor(ctx) {
-      super(ctx, 'sessionDelete')
+      super(ctx, 'sessionDeleteV106')
       this.typertRemote = Object.freeze({
         service: this,
-        serviceKey: 'sessionDelete',
-        namespace: 'sessionDelete',
+        serviceKey: 'sessionDeleteV106',
+        namespace: 'sessionDeleteV106',
       })
     }
 

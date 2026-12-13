@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register('sessionDelete', { en, zh }), 'session-delete: locale')
         const t = ctx.locale.bind('sessionDelete')
         const deleteSession = async (request) => {
-          const response = await ctx.connection.rpc.call('/api', 'sessionDelete/delete', { args: { request } })
+          const response = await ctx.connection.rpc.call('/api', 'sessionDeleteV106/delete', { args: { request } })
           if (!response.ok) throw new Error(response.error?.message || '删除会话失败。')
           return response.value
         }
@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
               }
             },
           }],
-          }), 'session-delete: context menu 1.0.5')
+          }), 'session-delete: context menu 1.0.6')
       },
     }
   },
