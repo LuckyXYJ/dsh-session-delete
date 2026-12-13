@@ -1,11 +1,11 @@
 {
   "name": "@local/session-delete",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "type": "module",
   "description": "Permanently delete archived DSH sessions.",
-  "exports": { ".": "./index.js", "./client": "./client.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
-  "files": ["index.js", "client.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
+  "exports": { ".": "./index.runtime-1.0.4.js", "./client": "./client.js", "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
+  "files": ["index.js", "index.runtime-1.0.4.js", "client.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5"
