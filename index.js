@@ -1,11 +1,15 @@
 /**
  * Host half of the session-delete bundle.
  *
- * One owner-only RPC channel removes the stored log of a Session that this
- * process does not currently have loaded. The channel lives on the shared
- * Connection transport (`ctx.connection.rpc`), which the browser already
- * reaches with its authenticated carrier; the Host half therefore needs no
- * @deepseek-ai import at all.
+ * One owner-only RPC channel removes the stored log of a Session. A Session
+ * the running Host still has loaded keeps its Agent, its session-store entry
+ * and its write handle, so its log cannot be deleted cleanly; the Client may
+ * still ask for a forced deletion, which removes the log and hides the id from
+ * the session list for the rest of this process.
+ *
+ * The channel lives on the shared Connection transport
+ * (`ctx.connection.rpc`), which the browser already reaches with its
+ * authenticated carrier; the Host half therefore needs no @deepseek-ai import.
  */
 
 import { rm } from 'node:fs/promises'
@@ -15,7 +19,7 @@ import { basename, dirname, isAbsolute } from 'node:path'
 const CHANNEL = '/session-delete'
 
 /** Services that must exist before the channel is worth mounting. */
-export const inject = ['connection', 'sessionPersistence', 'sessions', 'workspaceRegistry']
+export const inject = ['connection', 'sessionPersistence', 'sessions', 'agents', 'workspaceRegistry']
 
 /**
  * Session ids are opaque, but every stored one is a safe path segment.
@@ -33,9 +37,18 @@ const REASON = Object.freeze({
 
 /**
  * Mount the deletion channel.
- * @param ctx - Host context carrying Connection, persistence, Sessions, and the Workspace registry.
+ * @param ctx - Host context carrying Connection, persistence, Sessions, Agents, and the Workspace registry.
  */
 export function apply(ctx) {
+  // Ids whose stored log was force-deleted while the Host still had them
+  // loaded. The list filter below keeps them out of every later list response
+  // until this process ends, so a page reload cannot resurrect the row.
+  const hidden = new Set()
+  const listFilter = installListFilter(ctx, hidden)
+  if (listFilter !== undefined) {
+    ctx.effect(() => () => { listFilter.dispose() }, 'session-delete: hidden-session list filter')
+  }
+
   ctx.connection.rpc.handle(CHANNEL, async (endpoint, payload, signal, peer) => {
     // Exact Fetch routes and the generic channels reach the owner's process:
     // deleting durable records is a user action, never a paired browser's.
@@ -51,9 +64,9 @@ export function apply(ctx) {
     }
     try {
       if (endpoint === 'probe') {
-        return { ok: true, value: await probeSession(ctx, request.sessionId, signal) }
+        return { ok: true, value: await probeSession(ctx, request.sessionId, signal, listFilter !== undefined) }
       }
-      return await deleteSession(ctx, request.sessionId, signal)
+      return await deleteSession(ctx, request, signal, hidden, listFilter !== undefined)
     } catch (error) {
       // Keep filesystem detail (absolute paths, errno) out of the browser; the
       // owner reads it in the Host log instead of a raw 500 from the carrier.
@@ -71,19 +84,22 @@ export function apply(ctx) {
  * @param ctx - Host context.
  * @param sessionId - Session the Client is about to offer.
  * @param signal - request cancellation.
- * @returns `{ deletable: true }`, or `{ deletable: false, reason }` with a {@link REASON}.
+ * @param filterInstalled - whether this process can hide a loaded Session afterwards.
+ * @returns `{ deletable, reason?, forceable? }`.
  */
-async function probeSession(ctx, sessionId, signal) {
+async function probeSession(ctx, sessionId, signal, filterInstalled) {
   if (!SESSION_ID_PATTERN.test(sessionId)) return { deletable: false, reason: REASON.invalid }
-  // Refuse a loaded Session before the user is asked to confirm an irreversible
-  // action that cannot succeed.
-  if (ctx.sessions.get(sessionId) !== undefined) return { deletable: false, reason: REASON.loaded }
+  const loaded = ctx.sessions.get(sessionId) !== undefined
   const snapshot = await ctx.sessionPersistence.stat(sessionId, { signal })
   signal.throwIfAborted()
-  // probe and delete share one classifier, so the dialog can never offer a
-  // confirmation that delete would refuse afterwards.
   const reason = refusalOf(snapshot, sessionId)
-  return reason === undefined ? { deletable: true } : { deletable: false, reason }
+  if (!loaded) {
+    return reason === undefined ? { deletable: true } : { deletable: false, reason }
+  }
+  // A loaded Session is refused by default. Forced deletion needs both the
+  // list filter and a deletable stored log, and it waits for a running turn.
+  const forceable = filterInstalled && reason === undefined && ctx.agents.get(sessionId)?.status !== 'running'
+  return { deletable: false, reason: REASON.loaded, forceable }
 }
 
 /**
@@ -106,23 +122,35 @@ function refusalOf(snapshot, sessionId) {
 /**
  * Delete one stored Session log and clear the indexes that still name it.
  * @param ctx - Host context.
- * @param sessionId - stored Session identity from the Client.
+ * @param request - validated `{ sessionId, force }`.
  * @param signal - request cancellation; observed before every durable step.
+ * @param hidden - ids force-deleted in this process.
+ * @param filterInstalled - whether the list filter is active.
  * @returns an RPC result naming the refusal, or success.
  */
-async function deleteSession(ctx, sessionId, signal) {
+async function deleteSession(ctx, request, signal, hidden, filterInstalled) {
+  const { sessionId } = request
   signal.throwIfAborted()
   if (!SESSION_ID_PATTERN.test(sessionId)) {
     return failure('session-delete/invalid-request', 'The session id is not a valid stored-session identity.')
   }
-  // A loaded Session keeps its write handle and stays in the Host session list:
-  // an unmaterialized one republishes its directory on the next flush and a
-  // materialized one starts failing every append. Refuse instead of leaving
-  // either state behind.
-  if (ctx.sessions.get(sessionId) !== undefined) {
+  const loaded = ctx.sessions.get(sessionId) !== undefined
+  if (loaded && !request.force) {
     return failure(
       'session-delete/loaded',
       'This session is still loaded by the running Host process; restart DeepSeek Harness to delete it.',
+    )
+  }
+  if (loaded && !filterInstalled) {
+    return failure(
+      'session-delete/force-unavailable',
+      'Forced deletion is unavailable in this DSH build: the session list cannot be filtered.',
+    )
+  }
+  if (loaded && ctx.agents.get(sessionId)?.status === 'running') {
+    return failure(
+      'session-delete/running',
+      'This session is running a turn; wait for it to finish before deleting it.',
     )
   }
   const snapshot = await ctx.sessionPersistence.stat(sessionId, { signal })
@@ -149,6 +177,11 @@ async function deleteSession(ctx, sessionId, signal) {
     }
     await rm(directory, { recursive: true, force: true })
   }
+  if (loaded) {
+    // The in-memory Session cannot be released through any public API, so the
+    // list filter is what keeps a later list refresh from showing it again.
+    hidden.add(sessionId)
+  }
   // The archive and pin sets outlive the log; a dead id would keep resolving in
   // workspace bookkeeping. Both calls are idempotent, and a registry write that
   // fails after the log is gone must not turn a completed deletion into an error.
@@ -163,6 +196,49 @@ async function deleteSession(ctx, sessionId, signal) {
   // throwing listener must not turn a completed deletion into a failure.
   await bestEffort(ctx, `announce removal of ${sessionId}`, () => { ctx.emit('api-session/removed', sessionId) })
   return { ok: true, value: { deleted: true } }
+}
+
+/**
+ * Hide force-deleted ids from every later session-list response of this process.
+ *
+ * The list RPC is the only supported way for a Client to learn rows, so a
+ * wrapper on that one method is enough; nothing in the Host session store, the
+ * Agent registry, or the persistence handles is touched. The wrapper is
+ * best-effort: when the service or its method is not reachable, forced deletion
+ * is refused instead of silently leaking a resurrected row.
+ * @param ctx - Host context.
+ * @param hidden - ids to filter.
+ * @returns the installed filter, or undefined when the list method is unavailable.
+ */
+function installListFilter(ctx, hidden) {
+  const controller = ctx.get('sessionController')
+  if (typeof controller !== 'object' || controller === null) return undefined
+  const instance = controller[Symbol.for('cordis.original')] ?? controller
+  const original = instance.list
+  if (typeof original !== 'function') return undefined
+  const wrapper = async function sessionDeleteFilteredList(...args) {
+    const value = await original.apply(this, args)
+    if (hidden.size === 0 || value === null || typeof value !== 'object' || !Array.isArray(value.items)) return value
+    try {
+      const items = value.items.filter(item => !(item !== null && typeof item === 'object' && hidden.has(item.sessionId)))
+      return items.length === value.items.length ? value : { ...value, items }
+    } catch (error) {
+      // The filter is a convenience; a malformed row must not break the list.
+      ctx.logger.warn(`session-delete: filtering the session list failed: ${String(error)}`)
+      return value
+    }
+  }
+  try {
+    instance.list = wrapper
+  } catch (error) {
+    ctx.logger.warn(`session-delete: cannot install the session list filter: ${String(error)}`)
+    return undefined
+  }
+  return {
+    dispose() {
+      if (instance.list === wrapper) delete instance.list
+    },
+  }
 }
 
 /**
@@ -188,6 +264,7 @@ function bestEffort(ctx, subject, step) {
  * @returns the owning directory, or undefined for an unexpected location.
  */
 function storedDirectory(location, sessionId) {
+  if (location === null || typeof location !== 'object') return undefined
   if (location.kind !== 'jsonl' || typeof location.path !== 'string' || !isAbsolute(location.path)) return undefined
   const directory = dirname(location.path)
   return basename(directory) === sessionId ? directory : undefined
@@ -201,7 +278,8 @@ function storedDirectory(location, sessionId) {
 function readRequest(payload) {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined
   const sessionId = payload.sessionId
-  return typeof sessionId === 'string' && sessionId.length > 0 ? { sessionId } : undefined
+  if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined
+  return { sessionId, force: payload.force === true }
 }
 
 /**

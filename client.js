@@ -11,12 +11,16 @@ window.__ModuleLoader__.load({
       confirmDesc: 'Permanently delete “{name}”? This cannot be undone.',
       blockedTitle: 'Cannot delete this session',
       blockedDesc: '“{name}” cannot be deleted here.',
+      forceAction: 'Delete anyway',
+      forceWarning: 'This session is still in memory. Deleting anyway only removes the log on disk: the list hides it for this run, but messages sent to it may not be saved. Restart DeepSeek Harness to make the deletion final.',
       deleting: 'Deleting…',
       deleted: 'Session deleted.',
       failure: 'Failed to delete the session.',
       cancel: 'Cancel',
       close: 'Close',
       loaded: 'This session is still loaded by the running app. Quit and reopen DeepSeek Harness, without opening it again, then delete it — or archive it instead.',
+      running: 'This session is running a turn; wait for it to finish and try again.',
+      forceUnavailable: 'Forced deletion is unavailable in this DSH build.',
       invalid: 'This is not a valid stored-session identity.',
       subagent: 'A subagent conversation belongs to its parent and cannot be deleted here.',
       storage: 'This storage backend keeps sessions in a form this plugin cannot delete.',
@@ -28,12 +32,16 @@ window.__ModuleLoader__.load({
       confirmDesc: '确定永久删除“{name}”吗？此操作不可恢复。',
       blockedTitle: '无法删除该会话',
       blockedDesc: '“{name}”无法在这里删除。',
+      forceAction: '仍然删除',
+      forceWarning: '该会话仍在本次运行的内存中。强制删除只会移除磁盘上的日志：本次运行内列表会隐藏它，但它仍在使用时，新消息可能无法保存。重启 DeepSeek Harness 后删除才会彻底生效。',
       deleting: '正在删除…',
       deleted: '会话已删除。',
       failure: '删除会话失败。',
       cancel: '取消',
       close: '关闭',
       loaded: '该会话仍被当前运行的应用加载，无法安全删除。请完全退出并重新打开 DeepSeek Harness，期间不要打开该会话，再执行删除；也可以改用归档。',
+      running: '该会话正在运行回合，请等它结束后再试。',
+      forceUnavailable: '当前 DSH 版本不支持强制删除。',
       invalid: '这不是有效的已存储会话标识。',
       subagent: '子代理会话属于其父会话，不能在这里删除。',
       storage: '当前存储后端保存会话的方式不支持本插件删除。',
@@ -54,6 +62,7 @@ window.__ModuleLoader__.load({
 .sdv-desc{margin:0;padding:0 24px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
 .sdv-body{padding:0 24px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
 .sdv-status{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.sdv-warning{margin-top:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-state-warn-primary)}
 .sdv-error{margin-top:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
 .sdv-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 24px}
 .sdv-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 14px;border:none;border-radius:var(--dsw-radius-md,8px);cursor:pointer;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);background:transparent}
@@ -107,13 +116,15 @@ window.__ModuleLoader__.load({
             case 'session-delete/subagent': return t('subagent')
             case 'session-delete/unsupported-storage': return t('storage')
             case 'session-delete/invalid-request': return t('invalid')
+            case 'session-delete/running': return t('running')
+            case 'session-delete/force-unavailable': return t('forceUnavailable')
             // Transport and unexpected Host failures keep a generic line; the
             // detail stays in the browser and Host consoles.
             default: return t('failure')
           }
         }
-        const call = async (endpoint, sessionId) => {
-          const response = await ctx.connection.rpc.call(CHANNEL, endpoint, { sessionId })
+        const call = async (endpoint, sessionId, extra) => {
+          const response = await ctx.connection.rpc.call(CHANNEL, endpoint, { sessionId, ...extra })
           if (response.ok) return response.value
           throw Object.assign(new Error(response.error.message), { code: response.error.code })
         }
@@ -133,8 +144,16 @@ window.__ModuleLoader__.load({
             const probe = await call('probe', sessionId)
             if (token !== generation) return
             store.set(probe.deletable
-              ? { mode: 'confirm', sessionId, name, busy: false, error: null }
-              : { mode: 'blocked', sessionId, name, reason: probe.reason })
+              ? { mode: 'confirm', sessionId, name, busy: false, error: null, forceable: false }
+              : {
+                mode: 'blocked',
+                sessionId,
+                name,
+                reason: probe.reason,
+                busy: false,
+                error: null,
+                forceable: probe.forceable === true,
+              })
           } catch (error) {
             if (token === generation) notifyFailure(error)
           }
@@ -145,12 +164,14 @@ window.__ModuleLoader__.load({
           generation++
           store.set(null)
         }
-        const confirm = async () => {
+        const runDelete = async (force) => {
           const state = store.get()
-          if (state === null || state.mode !== 'confirm' || state.busy) return
+          if (state === null || state.busy === true) return
+          if (!force && state.mode !== 'confirm') return
+          if (force && !(state.mode === 'blocked' && state.forceable === true)) return
           store.set({ ...state, busy: true, error: null })
           try {
-            await call('delete', state.sessionId)
+            await call('delete', state.sessionId, force ? { force: true } : undefined)
             store.set(null)
             ctx.contextMenus.notify(t('deleted'), true)
           } catch (error) {
@@ -253,17 +274,28 @@ window.__ModuleLoader__.load({
                 h('p', { className: 'sdv-desc' }, description),
                 (blocked || state.busy === true || state.error != null) && h('div', { className: 'sdv-body' },
                   blocked && h('div', null, reasonText(state.reason)),
+                  blocked && state.forceable === true && h('div', { className: 'sdv-warning' }, t('forceWarning')),
                   state.busy === true && h('div', { className: 'sdv-status', role: 'status' }, t('deleting')),
                   state.error != null && h('div', { className: 'sdv-error', role: 'alert' }, state.error),
                 ),
                 h('div', { className: 'sdv-footer' },
                   blocked
-                    ? h('button', {
-                      type: 'button',
-                      className: 'sdv-btn sdv-outline',
-                      'data-sdv-autofocus': true,
-                      onClick: close,
-                    }, t('close'))
+                    ? h(React.Fragment, null,
+                      h('button', {
+                        type: 'button',
+                        className: 'sdv-btn sdv-outline',
+                        'data-sdv-autofocus': true,
+                        disabled: state.busy === true,
+                        onClick: close,
+                      }, t('close')),
+                      state.forceable === true && h('button', {
+                        type: 'button',
+                        className: 'sdv-btn sdv-outline sdv-danger',
+                        'data-sdv-confirm': true,
+                        disabled: state.busy === true,
+                        onClick: () => { void runDelete(true) },
+                      }, t('forceAction')),
+                    )
                     : h(React.Fragment, null,
                       h('button', {
                         type: 'button',
@@ -277,7 +309,7 @@ window.__ModuleLoader__.load({
                         className: 'sdv-btn sdv-outline sdv-danger',
                         'data-sdv-confirm': true,
                         disabled: state.busy === true,
-                        onClick: confirm,
+                        onClick: () => { void runDelete(false) },
                       }, t('action')),
                     ),
                 ),
